@@ -1,7 +1,7 @@
-# generate_example_data.R 
+# example_code.R 
 # Author: Matthew R. Scott
 # 
-# Data-generating model for WPLME()
+# Generate data and analyze with WPLME()
 #
 # Covar: binary 1:1
 # Fixed effects: E[Y_ij | t_ij, covar_i] = 40 - 1 * t_ij + 0.5 * covar_i + 0.3 * t_ij * covar_i
