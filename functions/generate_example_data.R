@@ -5,19 +5,19 @@
 #
 # Covar: binary 1:1
 # Fixed effects: E[Y_ij | t_ij, covar_i] = 40 - 1 * t_ij + 0.5 * covar_i + 0.3 * t_ij * covar_i
-# Diffusion: log(sigma_i^2) = log(0.75) + log(0.70) * covar_i
+# Diffusion: log(sigma_i^2) = log(0.75) + log(0.7) * covar_i
 # Random effects: u_i0 + t * u_i1, where [u_0i; u_1i] are normally distributed with 
-#   mean [0; 0] and covariance matrix [0.5, 0.05; 0.05, 0.16].
+#   mean [0; 0] and covariance matrix [0.5, 0.1; 0.1, 0.05].
 # Measurement error: epsilon_ij ~ N(0, 0.5). 
 
 set.seed(2026)
 
-n_patients <- 100
-visit_times <- 0:6
+n_patients <- 200
+visit_times <- 0:10
 n_visits <- length(visit_times)
 dt <- diff(c(0, visit_times))
 patient_covar <- rep(0:1, length.out = n_patients)
-Psi <- matrix(c(0.50, 0.05, 0.05, 0.16), nrow = 2)
+Psi <- matrix(c(0.50, 0.1, 0.1, 0.05), nrow = 2)
 random_effects <- matrix(rnorm(2 * n_patients), ncol = 2) %*% chol(Psi)
 dat <- do.call(rbind, lapply(seq_len(n_patients), function(i) {
   covar <- patient_covar[i]
@@ -36,3 +36,13 @@ dat <- do.call(rbind, lapply(seq_len(n_patients), function(i) {
 
 dir.create("data", showWarnings = FALSE)
 save(dat, file = "data/example_data.RData")
+
+source("functions/functions.R")
+fit <- WPLME(
+  fixed = Y ~ t * covar,
+  data = dat,
+  random = ~ t | Patient,
+  diffusion = ~ covar,
+  time = ~ t
+)
+summary(fit)
