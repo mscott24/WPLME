@@ -41,6 +41,4 @@ summary(fit)
 | `functions/proact_analysis.R` | Analyze ALSFRS-R trajectories |
 | `functions/make_figures.R` | Generate simulation figures |
 | `functions/generate_example_data.R` | Generate synthetic data |
-| `functions/make_figures.R` | Generate figures |
-
 
