@@ -4,5 +4,6 @@
 .Ruserdata
 .DS_Store
 
-/data/
 /archive/
+/data/*
+!/data/example_data.RData
