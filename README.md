@@ -1,9 +1,5 @@
 # WPLME
 
-R code for Wiener process linear mixed-effects models (WPLME). Random intercepts and slopes capture differences between patients, and the Wiener process captures within-patient fluctuations. Covariates can enter the mean trajectory and the diffusion variance rate.
-
-The repository includes code for simulation studies and an application to ALS Functional Rating Scale–Revised (ALSFRS-R) scores from PRO-ACT. Random seeds are listed in the code. ALS analyses require the user to already have PRO-ACT data downloaded. 
-
 R code for a linear mixed-effects model with a Wiener process for longitudinal outcomes. Random intercepts and slopes capture differences between patients, and the Wiener process captures within-patient fluctuations. Covariates can enter the mean trajectory and the diffusion variance rate.
 
 The repository includes simulation studies and an application to ALS Functional Rating Scale–Revised (ALSFRS-R) scores from PRO-ACT.
