@@ -1,9 +1,21 @@
 # proact_data_creation.R
 # Author: Matthew R. Scott
+#
+# Creates a dataset for WPLME PRO-ACT analyses. 
+# 
+# Notes:
+# -Only placebo-arm patients age < 80 years, onset duration < 3 years, 
+# two post-baseline follow-up ALSFRS-R assessments, and complete covariate data
+# were included.
+# -The dataset retains baseline in Y. This is removed and adjusted for in the 
+# analysis code.
+# -Time zero is each participant's first valid ALSFRS-R assessments. 
+# -Patients are administratively censored at 24 months.
 
-# Creates a shared dataset for both WPLME and jointWPLME PRO-ACT analyses.
-# Retain baseline ALSFRS-R and require at least two later assessments.
-# Analysis time zero is each participant's first valid ALSFRS-R assessment.
+# Survival information is also included for future joint models. Patients with 
+# unknown death records are censored at their last ALSFRS-R assessment. 57 
+# patients were recorded dead but did not have death dates. They are censored 
+# at their last ALSFRS-R visit.
 
 library(dplyr)
 data_dir <- "/Users/mattscott/Desktop/Dissertation/proact_2026"

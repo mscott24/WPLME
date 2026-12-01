@@ -40,3 +40,11 @@ print(diffusion_effects)
 
 AIC(l0, l2)
 
+# Quadratic sensitivity analysis
+fixed_quad <- update(fixed, . ~ . + I(t^2) + I(t^2):Bulbar + I(t^2):Onset_Duration)
+l3 <- WPLME(fixed_quad, diffusion = ~ Onset_Duration + Bulbar, random = ~ t | Patient, time = ~ t, data = frs, na.action = na.omit)
+summary(l3)
+confint(l3)
+confint(l3, component = "variance")
+diffusion_effects <- exp(cbind(estimate = coef(l3, component = "diffusion"), confint(l3, component = "diffusion")))
+print(diffusion_effects)

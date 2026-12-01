@@ -18,24 +18,15 @@ manuscript_scenarios <- function() {
 }
 
 prepare_manuscript_data <- function(d) {
-  # Earlier results used different scenario numbers; match both the ID and label.
-  if ("label" %in% names(d)) {
-    legacy_labels <- c("Larger trial", "Longer trial", "Shorter trial",
-                       "Smaller sample", "Irregular visits", "Higher diffusion",
-                       "Higher slope variance", "No diffusion effect",
-                       "LME-generated data", "RI + Wiener-generated data")
-    legacy <- match(paste(d$scenario, d$label), paste(c(10, 1:9), legacy_labels))
-    d$scenario[!is.na(legacy)] <- legacy[!is.na(legacy)]
-  }
   key <- manuscript_scenarios()
   d <- d[d$scenario %in% key$scenario, , drop = FALSE]
   d$display_label <- sprintf("%s (S%s)", key$label[match(d$scenario, key$scenario)], d$scenario)
   d$model <- as.character(d$model)
-  d$model[d$model == "LMM"] <- "LME" # also accept either data spelling
+  d$model[d$model == "LME"] <- "LME" # also accept either data spelling
   if (any(!d$model %in% c("WP", "LME")))
     stop("Unexpected model value in the input CSV.")
-  d$method <- factor(ifelse(d$model == "WP", "WP model", "LMM"),
-                     levels = c("WP model", "LMM"))
+  d$method <- factor(ifelse(d$model == "WP", "WP model", "LME"),
+                     levels = c("WP model", "LME"))
   d
 }
 
@@ -88,16 +79,19 @@ padded_axis_range <- function(x_range, fraction = 0.035) {
 }
 
 manuscript_metric_plot <- function(d, metric, terms, parameter_labels,
-                                  x_title, x_range, x_breaks, reference,
-                                  band = NULL, show_legend = FALSE,
-                                  show_strips = TRUE, tick_digits = NULL,
-                                  offset = 0.12) {
+                                   x_title, x_range, x_breaks, reference,
+                                   band = NULL, show_legend = FALSE,
+                                   show_strips = TRUE, tick_digits = NULL,
+                                   offset = 0.12,
+                                   scenario_ids = manuscript_scenarios()$scenario) {
   key <- manuscript_scenarios()
-  z <- d[d$term %in% terms & is.finite(d[[metric]]), , drop = FALSE]
+  key <- key[key$scenario %in% scenario_ids, , drop = FALSE]
+  z <- d[d$scenario %in% key$scenario & d$term %in% terms &
+           is.finite(d[[metric]]), , drop = FALSE]
   z$term <- factor(z$term, levels = terms)
   z$value <- z[[metric]]
   # Simulation 1 at the top.
-  z$y <- nrow(key) + 1 - z$scenario +
+  z$y <- match(z$scenario, rev(key$scenario)) +
     ifelse(z$model == "WP", offset, -offset)
   # If the term has no usable estimates, still render its reference panel...
   y_labels <- rev(paste0(key$label, " (S", key$scenario, ")"))
@@ -111,11 +105,11 @@ manuscript_metric_plot <- function(d, metric, terms, parameter_labels,
                         color = "grey45", linewidth = 0.4) +
     ggplot2::geom_point(size = 2.6, na.rm = TRUE, show.legend = TRUE) +
     ggplot2::scale_color_manual(
-      values = c("WP model" = "#1D7188", "LMM" = "#C43A2E"),
-      limits = c("WP model", "LMM"), drop = FALSE) +
+      values = c("WP model" = "#1D7188", "LME" = "#C43A2E"),
+      limits = c("WP model", "LME"), drop = FALSE) +
     ggplot2::scale_shape_manual(
-      values = c("WP model" = 16, "LMM" = 17),
-      limits = c("WP model", "LMM"), drop = FALSE) +
+      values = c("WP model" = 16, "LME" = 17),
+      limits = c("WP model", "LME"), drop = FALSE) +
     ggplot2::scale_y_continuous(
       breaks = seq_len(nrow(key)), labels = y_labels,
       limits = c(0.5, nrow(key) + 0.5), expand = c(0, 0)) +
@@ -144,6 +138,8 @@ save_manuscript_plot <- function(p, output_dir, stem, width, height) {
 }
 
 make_estimation_figure <- function(d, terms, titles, variance = FALSE) {
+  scenario_ids <- manuscript_scenarios()$scenario
+  d <- d[d$scenario %in% scenario_ids, , drop = FALSE]
   if (variance) {
     bias_range <- axis_range(d, "standardized_bias", terms, c(-0.5, 15.5), 0.2)
     cp_range <- c(0, 1)
@@ -168,13 +164,14 @@ make_estimation_figure <- function(d, terms, titles, variance = FALSE) {
     d, "standardized_bias", terms, parameter_labels,
     "Standardized bias", bias_range, bias_breaks,
     band = c(-0.40, 0.40), reference = 0,
-    show_legend = TRUE, show_strips = TRUE
+    show_legend = TRUE, show_strips = TRUE, scenario_ids = scenario_ids
   )
   bottom <- manuscript_metric_plot(
     d, "coverage", terms, parameter_labels,
     "Coverage probability", cp_range, cp_breaks,
     band = c(0.93, 0.97), reference = 0.95,
-    show_legend = FALSE, show_strips = FALSE, tick_digits = 2
+    show_legend = FALSE, show_strips = FALSE, tick_digits = 2,
+    scenario_ids = scenario_ids
   )
   # Keep the top legend inside its faceted row, above the parameter labels.
   # Patchwork aligns the two rows; every facet has the same physical width.
@@ -193,19 +190,17 @@ prepare_testing_data <- function(tests) {
   ]
   power$analysis <- rep("Power", nrow(power))
   power$rate <- power$power
-
-  # S8 already has eta_1 = 0 in the main data-generating model.
+  
+  # S8 generates eta_1 = 0 in its main condition.
   use_null <- (
     tests$term == "beta_3" & tests$condition == "mean_null"
   ) | (
-    tests$term == "eta_1" & tests$condition == "diffusion_null"
-  ) | (
-    tests$term == "eta_1" & tests$scenario == 8 & tests$condition == "main"
+    tests$term == "eta_1" & tests$condition %in% c("main", "diffusion_null")
   )
   type1 <- tests[use_null & is.finite(tests$type1_error), , drop = FALSE]
   type1$analysis <- rep("Type I error", nrow(type1))
   type1$rate <- type1$type1_error
-
+  
   d <- rbind(power, type1)
   if (!nrow(d)) {
     stop("No valid beta_3 / eta_1 power or Type I error results in tests.csv.")
@@ -231,11 +226,11 @@ make_simulation_power_type1 <- function(
     if (!requireNamespace(package, quietly = TRUE))
       stop("Install required package: ", package, call. = FALSE)
   }
-
+  
   path <- file.path(input_dir, "tests.csv")
   if (!file.exists(path))
     stop("Missing ", path, ". Run run_simulations.R first.")
-
+  
   tests <- read.csv(path, stringsAsFactors = FALSE)
   needed <- c(
     "scenario", "condition", "model", "term", "power",
@@ -245,7 +240,9 @@ make_simulation_power_type1 <- function(
     stop("tests.csv is missing: ",
          paste(setdiff(needed, names(tests)), collapse = ", "))
   }
-
+  
+  tests <- tests[tests$scenario %in% manuscript_scenarios()$scenario, , drop = FALSE]
+  if (!nrow(tests)) stop("No test results for scenarios 1:8.")
   saved_alpha <- unique(tests$alpha[is.finite(tests$alpha)])
   if (is.null(alpha)) alpha <- saved_alpha
   if (length(alpha) != 1 || !is.finite(alpha) ||
@@ -256,13 +253,13 @@ make_simulation_power_type1 <- function(
       !isTRUE(all.equal(alpha, saved_alpha))) {
     stop("alpha must match tests.csv.")
   }
-
+  
   d <- prepare_testing_data(tests)
   if (!any(d$analysis == "Type I error")) {
     warning("No null-condition results: use run_simulations(..., run_null = TRUE).")
   }
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-
+  
   result <- d[, c(
     "scenario", "display_label", "raw_scenario", "condition", "model", "term",
     "analysis", "n_test", "rate", "mcse"
@@ -275,7 +272,7 @@ make_simulation_power_type1 <- function(
     result, file.path(output_dir, "power_type1_summary.csv"),
     row.names = FALSE
   )
-
+  
   terms <- c("beta_3", "eta_1")
   parameter_labels <- c(beta_3 = "beta[3]", eta_1 = "eta[1]")
   power <- manuscript_metric_plot(
@@ -283,10 +280,10 @@ make_simulation_power_type1 <- function(
     "Power", c(0, 1), seq(0, 1, by = 0.2), reference = 0.80,
     show_legend = TRUE, show_strips = TRUE, tick_digits = 1, offset = 0.10
   )
-
+  
   null_values <- d$rate[d$analysis == "Type I error"]
   max_rate <- if (length(null_values)) max(null_values) else 0
-  axis_top <- max(0.10, alpha * 2, max_rate + 0.01)
+  axis_top <- min(1, max(0.10, alpha * 2, max_rate + 0.01))
   if (axis_top <= 0.10 + 1e-10) {
     type1_breaks <- seq(0, 0.1, by = 0.02)
   } else {
@@ -300,11 +297,11 @@ make_simulation_power_type1 <- function(
     "Type I error", c(0, axis_top), type1_breaks, reference = alpha,
     show_legend = FALSE, show_strips = FALSE, tick_digits = 2, offset = 0.10
   )
-
+  
   p <- patchwork::wrap_plots(
     power, type1, ncol = 1, heights = c(1, 1), guides = "keep"
   )
-  save_manuscript_plot(p, output_dir, "figure_power_type1", 8, 5.6)
+  save_manuscript_plot(p, output_dir, "figure_power_type1", 8, 6.1)
   message("Power / Type I error figure and table saved in ", normalizePath(output_dir))
   invisible(list(plot = p, summary = result))
 }
@@ -336,17 +333,16 @@ make_simulation_figures <- function(
     performance, terms = c("beta_3", "eta_0", "eta_1"),
     titles = list(expression(beta[3]), expression(eta[0]), expression(eta[1]))
   )
+  save_manuscript_plot(fixed, output_dir, "figure3_fixed_diffusion", 13, 6.1)
   variances <- make_estimation_figure(
-    performance, terms = c("psi_00", "psi_10", "psi_11", "sigma_sq_ep"),
+    performance, terms = c("psi_00", "psi_01", "psi_11", "sigma_sq_ep"),
     titles = list(expression(psi["00"]), expression(psi["01"]),
                   expression(psi["11"]), expression(sigma[epsilon]^2)),
     variance = TRUE
   )
-  
-  save_manuscript_plot(fixed, output_dir, "figure3_fixed_diffusion", 13, 5.6)
   save_manuscript_plot(variances, output_dir, "figure4_variances", 13, 5.6)
   message("Estimation figures saved in ", normalizePath(output_dir))
-
+  
   tests_path <- file.path(input_dir, "tests.csv")
   power_type1 <- NULL
   if (file.exists(tests_path)) {
@@ -358,4 +354,4 @@ make_simulation_figures <- function(
                  power_type1 = power_type1))
 }
 
-if (sys.nframe() == 0L) make_simulation_figures()
+if (sys.nframe() == 0) make_simulation_figures(input_dir = '/Users/mattscott/Desktop/Dissertation/WPLME/data/simulation_results/')

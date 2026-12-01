@@ -65,7 +65,7 @@
     beta <- drop(.wp_solve(R, b))
     quad <- sum(vapply(W, function(z)
       sum((z$w[, p + 1] - z$w[, seq_len(p), drop = FALSE] %*% beta)^2), 0.0))
-    n <- sum(vapply(subjects, function(s) length(s$y), 0L))
+    n <- sum(vapply(subjects, function(s) length(s$y), 0))
     nll <- (sum(vapply(W, `[[`, 0.0, "ld")) + quad + n * log(2 * pi)) / 2
     if (!is.finite(nll)) stop("Non-finite likelihood")
     if (details) list(nll = nll, beta = beta, Vbeta = chol2inv(R), par = par) else nll
@@ -79,14 +79,14 @@ WPLME <- function(fixed, data, random = ~ 1 | Patient, diffusion = ~ 1,
                   time = ~ t, start = NULL, na.action = na.omit,
                   control = list(), hessian = TRUE) {
   cl <- match.call()
-  if (!inherits(fixed, "formula") || length(fixed) != 3L)
+  if (!inherits(fixed, "formula") || length(fixed) != 3)
     stop("fixed must be a two-sided formula.")
-  if (!inherits(random, "formula") || length(random) != 2L ||
+  if (!inherits(random, "formula") || length(random) != 2 ||
       !is.call(random[[2]]) || !identical(random[[2]][[1]], as.name("|")) ||
       !is.symbol(random[[2]][[3]])) stop("Use random = ~ terms | id, with one grouping column.")
-  if (!inherits(time, "formula") || length(time) != 2L)
+  if (!inherits(time, "formula") || length(time) != 2)
     stop("time must be a one-sided formula, such as ~ t.")
-  if (!is.null(diffusion) && (!inherits(diffusion, "formula") || length(diffusion) != 2L))
+  if (!is.null(diffusion) && (!inherits(diffusion, "formula") || length(diffusion) != 2))
     stop("diffusion must be a one-sided formula or NULL.")
   group <- as.character(random[[2]][[3]])
   zform <- as.formula(call("~", random[[2]][[2]]), env = environment(random))
@@ -94,7 +94,7 @@ WPLME <- function(fixed, data, random = ~ 1 | Patient, diffusion = ~ 1,
   if (!group %in% names(data)) stop("Grouping column is missing from data.")
   forms <- list(fixed, zform, time)
   if (!is.null(diffusion)) forms <- c(forms, list(diffusion))
-  frames <- Filter(function(x) ncol(x) > 0L,
+  frames <- Filter(function(x) ncol(x) > 0,
                    lapply(forms, model.frame, data = data, na.action = na.pass))
   ok <- do.call(complete.cases, c(frames, list(data[[group]])))
   rows <- match.fun(na.action)(data.frame(row = seq_len(nrow(data)),
@@ -114,21 +114,21 @@ WPLME <- function(fixed, data, random = ~ 1 | Patient, diffusion = ~ 1,
   p <- ncol(X)
   q <- ncol(Z)
   r <- ncol(G)
-  if (!is.numeric(y) || !is.null(dim(y)) || ncol(tf) != 1L || !is.numeric(ti))
+  if (!is.numeric(y) || !is.null(dim(y)) || ncol(tf) != 1 || !is.numeric(ti))
     stop("Use one numeric response and one numeric time variable.")
   if (any(!is.finite(c(y, ti, X, Z, G))) || (r && any(ti < 0)))
     stop("Model inputs must be finite; Wiener times must be nonnegative.")
   if (!p || nrow(X) <= p || qr(X)$rank < p) stop("Fixed-effects design must have full rank and n > p.")
   if (!is.null(diffusion) && !r) stop("Use diffusion = NULL to omit Wiener diffusion.")
   indices <- split(seq_along(y), as.character(data[[group]]))
-  if (q && length(indices) < 2L) stop("Random effects require at least two subjects.")
+  if (q && length(indices) < 2) stop("Random effects require at least two subjects.")
   subjects <- lapply(indices, function(i) {
     if (r && any(abs(sweep(G[i, , drop = FALSE], 2, G[i[1], ], `-`)) > 1e-10))
       stop("Diffusion covariates must be constant within each subject.")
     list(i = i, y = y[i], X = X[i, , drop = FALSE], Z = Z[i, , drop = FALSE],
          t = ti[i], g = if (r) G[i[1], ] else numeric(0), K = outer(ti[i], ti[i], pmin))
   })
-  if (r && qr(G[vapply(indices, `[`, 0L, 1L), , drop = FALSE])$rank < r)
+  if (r && qr(G[vapply(indices, `[`, 0, 1), , drop = FALSE])$rank < r)
     stop("Diffusion design must have full rank across subjects.")
   v <- max(mean(lm.fit(X, y)$residuals^2), 1e-4)
   eta <- if (r) drop(qr.solve(G, rep(log(v / max(max(ti), 1)), length(y)))) else numeric(0)
@@ -137,7 +137,7 @@ WPLME <- function(fixed, data, random = ~ 1 | Patient, diffusion = ~ 1,
                         if (is.null(start)) list() else start)
   if (length(initial$eta) != r || !identical(dim(initial$Psi), c(q, q)) ||
       any(!is.finite(c(initial$eta, initial$Psi, initial$sigma_sq_ep))) ||
-      length(initial$sigma_sq_ep) != 1L || initial$sigma_sq_ep <= 0 ||
+      length(initial$sigma_sq_ep) != 1 || initial$sigma_sq_ep <= 0 ||
       !isTRUE(all.equal(initial$Psi, t(initial$Psi), check.attributes = FALSE)))
     stop("start must contain finite eta, a symmetric positive-definite Psi, and positive sigma_sq_ep of the correct dimensions.")
   theta <- .wp_pack(initial$eta, initial$Psi, initial$sigma_sq_ep)
@@ -152,7 +152,7 @@ WPLME <- function(fixed, data, random = ~ 1 | Patient, diffusion = ~ 1,
                                                subjects = subjects, q = q, r = r))), error = function(e) Vtheta)
     if (anyNA(Vtheta)) warning("Hessian is not positive definite; covariance-parameter SEs/CIs are unavailable.")
   }
-  if (opt$convergence != 0L) warning("Optimizer did not converge: code ", opt$convergence, ".")
+  if (opt$convergence != 0) warning("Optimizer did not converge: code ", opt$convergence, ".")
   par <- out$par
   names(out$beta) <- colnames(X)
   dimnames(out$Vbeta) <- list(colnames(X), colnames(X))
@@ -179,7 +179,7 @@ WPLME <- function(fixed, data, random = ~ 1 | Patient, diffusion = ~ 1,
            c(psinames, "sigma_sq_ep"))
 }
 
-# Central differences for delta-method covariance of natural-scale variances.
+# Central differences for delta method covariance of natural scale variances.
 .wp_jacobian <- function(f, x) {
   J <- lapply(seq_along(x), function(j) {
     h <- 1e-5 * max(1, abs(x[j]))
@@ -210,13 +210,12 @@ vcov.wplme <- function(object, component = c("fixed", "diffusion", "variance"), 
   V
 }
 
-# Variances use log-scale delta-method intervals, back-transformed to variance
+# Variances use log-scale delta method intervals, back-transformed to variance
 # units. Fixed effects, log-diffusion coefficients, and covariances use Wald CIs.
-# These variance intervals are NOT tests for a variance component being zero.
 confint.wplme <- function(object, parm, level = 0.95,
                           component = c("fixed", "diffusion", "variance"), ...) {
   component <- match.arg(component)
-  if (length(level) != 1L || !is.finite(level) || level <= 0 || level >= 1)
+  if (length(level) != 1 || !is.finite(level) || level <= 0 || level >= 1)
     stop("level must lie strictly between 0 and 1.")
   b <- coef(object, component = component)
   V <- vcov(object, component = component)
@@ -245,7 +244,7 @@ formula.wplme <- function(x, ...) x$fixed
 
 update.wplme <- function(object, fixed., ..., evaluate = TRUE) {
   cl <- as.list(object$call)
-  if (identical(cl[[1L]], as.name("wplme"))) cl[[1L]] <- as.name("WPLME")
+  if (identical(cl[[1]], as.name("wplme"))) cl[[1]] <- as.name("WPLME")
   if (!missing(fixed.)) cl$fixed <- update.formula(object$fixed, fixed.)
   extra <- match.call(expand.dots = FALSE)$...
   cl[names(extra)] <- as.list(extra)
@@ -272,14 +271,14 @@ ranef.wplme <- function(object, ...) {
 }
 
 # Level 0: population mean
-# Level 1: conditional latent trajectory, including random effects AND Wiener deviations.
-predict.wplme <- function(object, newdata = NULL, level = 1L, ...) {
-  if (length(level) != 1L || is.na(level) || !level %in% 0:1) stop("Use level = 0 or 1.")
+# Level 1: conditional latent trajectory, including random effects & Wiener deviations.
+predict.wplme <- function(object, newdata = NULL, level = 1, ...) {
+  if (length(level) != 1 || is.na(level) || !level %in% 0:1) stop("Use level = 0 or 1.")
   d <- if (is.null(newdata)) object$data else as.data.frame(newdata)
   X <- .wp_matrix(object$fixed_spec, d)
   if (any(!is.finite(X))) stop("Prediction design must be finite.")
   ans <- drop(X %*% object$beta)
-  if (level == 0L) return(ans)
+  if (level == 0) return(ans)
   if (!object$group %in% names(d)) stop("Conditional predictions require the grouping column.")
   Z <- .wp_matrix(object$random_spec, d)
   ti <- model.frame(object$time, d, na.action = na.fail)[[1]]
@@ -302,9 +301,9 @@ predict.wplme <- function(object, newdata = NULL, level = 1L, ...) {
   ans
 }
 
-fitted.wplme <- function(object, level = 1L, ...) predict(object, level = level)
+fitted.wplme <- function(object, level = 1, ...) predict(object, level = level)
 
-residuals.wplme <- function(object, level = 1L, ...)
+residuals.wplme <- function(object, level = 1, ...)
   model.response(model.frame(object$fixed, object$data)) - fitted(object, level = level)
 
 summary.wplme <- function(object, ...) {
@@ -319,7 +318,7 @@ summary.wplme <- function(object, ...) {
                  nobs = object$nobs, n_groups = length(object$subjects),
                  convergence = object$opt$convergence), class = "summary.wplme")
 }
-print.summary.wplme <- function(x, digits = 4L, ...) {
+print.summary.wplme <- function(x, digits = 4, ...) {
   cat("Mixed-effects Wiener model (ML)\n")
   print(x$call)
   cat("\nObservations:", x$nobs, "  Subjects:", x$n_groups,

@@ -1,18 +1,17 @@
-# run_simulations.R
+# run_simulations_full.R
 # Author: Matthew R. Scott
 #
-# Wiener process Mixed-effects simulation study: simulation, fitting, and analysis.
-# 
 # To run:
 #   source("run_simulations.R")
-#   run_simulations()                       # 1,000 replicates per condition
-#   run_simulations(n_sim = 2, scenario_ids = 3, run_null = FALSE,
-#                   output_dir = "pilot")           # quick software check
+#   run_simulations()
+#
+# Results are written to ~/data/simulation_results. Matching condition checkpoints
+# are reused when the script is run again.
 
-source("functions.R")
+source(file.path("functions", "functions.R"))
 
 simulation_scenarios <- function() {
-  base <- list(N = 200L, times = 0:6, dropout = 0.15, jitter = 0,
+  base <- list(N = 200, times = 0:6, dropout = 0.15, jitter = 0,
                beta = c(0, -1, 0, 0.30),
                Psi = matrix(c(0.50, 0.05, 0.05, 0.16), 2, 2),
                sigma_sq_ep = 0.50, eta = c(log(0.75), log(0.70)),
@@ -24,18 +23,23 @@ simulation_scenarios <- function() {
     s
   }
   list(
-    scenario(1, "Large trial", N = 400L, times = 0:12, dropout = 0.30),
+    scenario(1, "Large trial", N = 400, times = 0:12, dropout = 0.30),
     scenario(2, "Moderate trial with long follow-up", times = 0:12, dropout = 0.30),
     scenario(3, "Moderate trial with short follow-up"),
-    scenario(4, "Small trial with short follow-up", N = 100L),
+    scenario(4, "Small trial with short follow-up", N = 100),
     scenario(5, "Irregular visits", jitter = 0.30),
     scenario(6, "Higher reference diffusion variance rate", eta = c(log(1.50), base$eta[2])),
     scenario(7, "Higher random slope variance",
              Psi = matrix(c(0.50, 0.075, 0.075, 0.36), 2, 2)),
     scenario(8, "Null treatment effect on diffusion", eta = c(base$eta[1], 0)),
-    scenario(9, "LME-generated data", eta = numeric(0),
+    scenario(9, "Arm-specific random slope and measurement error variances",
+             eta = c(base$eta[1], 0),
+             Psi = matrix(c(0.50, 0.05, 0.05, 0.24), 2, 2),
+             Psi_treatment = matrix(c(0.50, 0.05, 0.05, 0.08), 2, 2),
+             sigma_sq_ep = 0.75, sigma_sq_ep_treatment = 0.25),
+    scenario(10, "LME-generated data", eta = numeric(0),
              wp_random = ~ 1 | Patient, wp_diffusion = ~ 1),
-    scenario(10, "Random intercept plus Wiener-generated data", Psi = matrix(0.50, 1, 1),
+    scenario(11, "Random intercept plus Wiener-generated data", Psi = matrix(0.50, 1, 1),
              eta = log(1.06), wp_random = ~ 1 | Patient, wp_diffusion = ~ 1)
   )
 }
@@ -50,7 +54,13 @@ simulate_data <- function(s, seed) {
     t <- s$times
     if (s$jitter > 0) t[-1] <- sort(t[-1] + runif(length(t) - 1, -s$jitter, s$jitter))
     a <- rbinom(1, 1, 0.5)
-    u <- drop(rnorm(nrow(s$Psi)) %*% chol(s$Psi))
+    Psi <- if (a == 1 && !is.null(s$Psi_treatment)) s$Psi_treatment else s$Psi
+    error_variance <- if (a == 1 && !is.null(s$sigma_sq_ep_treatment)) {
+      s$sigma_sq_ep_treatment
+    } else {
+      s$sigma_sq_ep
+    }
+    u <- drop(rnorm(nrow(Psi)) %*% chol(Psi))
     random <- u[1] + if (length(u) == 2) u[2] * t else 0
     wiener <- rep(0, length(t))
     if (length(s$eta)) {
@@ -58,7 +68,7 @@ simulate_data <- function(s, seed) {
       wiener <- cumsum(rnorm(length(t), sd = sqrt(variance * c(t[1], diff(t)))))
     }
     y <- s$beta[1] + s$beta[2] * t + s$beta[3] * a + s$beta[4] * t * a +
-      random + wiener + rnorm(length(t), sd = sqrt(s$sigma_sq_ep))
+      random + wiener + rnorm(length(t), sd = sqrt(error_variance))
     dropout_time <- if (s$dropout > 0) rexp(1, -log(1 - s$dropout) / max(s$times)) else Inf
     if (dropout_time > max(s$times)) dropout_time <- Inf
     keep <- t <= dropout_time
@@ -67,24 +77,26 @@ simulate_data <- function(s, seed) {
   }))
 }
 
-# Truths refer to the gen model. S9 has no finite true eta_0 because diffusion
-# is absent.
+# Truths refer to the generating model. S10 has no finite true eta_0. For S9,
+# the fitted common slope and error variances have no single generating value.
 parameter_truth <- function(s) {
   Psi <- matrix(0, 2, 2)
   Psi[seq_len(nrow(s$Psi)), seq_len(ncol(s$Psi))] <- s$Psi
   c(setNames(s$beta, paste0("beta_", 0:3)),
     eta_0 = if (length(s$eta)) s$eta[1] else NA_real_,
     eta_1 = if (length(s$eta) == 2) s$eta[2] else NA_real_,
-    psi_00 = Psi[1, 1], psi_10 = Psi[2, 1], psi_11 = Psi[2, 2],
-    sigma_sq_ep = s$sigma_sq_ep, Delta_Y_tstar = max(s$times) * s$beta[4],
+    psi_00 = Psi[1, 1], psi_10 = Psi[2, 1],
+    psi_11 = if (is.null(s$Psi_treatment)) Psi[2, 2] else NA_real_,
+    sigma_sq_ep = if (is.null(s$sigma_sq_ep_treatment)) s$sigma_sq_ep else NA_real_,
+    Delta_Y_tstar = max(s$times) * s$beta[4],
     R_diff = if (length(s$eta) == 2) exp(s$eta[2]) else NA_real_)
 }
 
 fit_terms <- function(s, model) {
   c(paste0("beta_", 0:3),
-    if (model == "WP") paste0("eta_", seq_len(if (s$id %in% 9:10) 1 else 2) - 1),
-    "psi_00", if (model == "LME" || !s$id %in% 9:10) c("psi_10", "psi_11"),
-    "sigma_sq_ep", "Delta_Y_tstar", if (model == "WP" && !s$id %in% 9:10) "R_diff")
+    if (model == "WP") paste0("eta_", seq_len(if (s$id %in% 10:11) 1 else 2) - 1),
+    "psi_00", if (model == "LME" || !s$id %in% 10:11) c("psi_10", "psi_11"),
+    "sigma_sq_ep", "Delta_Y_tstar", if (model == "WP" && !s$id %in% 10:11) "R_diff")
 }
 
 # Wald tests of fixed effects, log-diffusion coefficients, and the RE cov
@@ -136,8 +148,8 @@ fit_dataset <- function(dat, s, model, alpha) {
   warnings <- character(0)
   error <- ""
   fit <- tryCatch(withCallingHandlers({
-    q <- if (model == "WP" && s$id %in% 9:10) 1 else 2
-    r <- if (model == "LME") 0 else if (s$id %in% 9:10) 1 else 2
+    q <- if (model == "WP" && s$id %in% 10:11) 1 else 2
+    r <- if (model == "LME") 0 else if (s$id %in% 10:11) 1 else 2
     # Fixed, truth-independent initial values, shared across scenarios.
     start <- list(eta = rep(0, r),
                   Psi = if (q == 1) matrix(0.25, 1, 1) else diag(c(0.25, 0.10)),
@@ -174,14 +186,15 @@ fit_dataset <- function(dat, s, model, alpha) {
 }
 
 run_condition <- function(s, condition, n_sim, alpha, base_seed, output_dir, overwrite) {
-  # Preserve the original seed for each design after renumbering.
-  seed_id <- c(10, 1:9)[s$id]
-  seed <- base_seed + 100L * seed_id + match(condition, c("main", "mean_null", "diffusion_null"))
+  seed <- base_seed + 100 * s$id + match(condition, c("main", "mean_null", "diffusion_null"))
   settings <- list(code_version = 2, scenario = s, condition = condition,
                    n_sim = n_sim, alpha = alpha, seed = seed)
+  settings$scenario$run_mean_null <- NULL
   file <- file.path(output_dir, sprintf("scenario_%02d_%s.rds", s$id, condition))
   if (file.exists(file) && !overwrite) {
     cached <- readRDS(file)
+    # Older Scenario 9 checkpoints included this scheduling flag in their settings.
+    cached$settings$scenario$run_mean_null <- NULL
     if (!identical(cached$settings, settings))
       stop("Checkpoint settings changed: ", file, ". Use a new directory or overwrite=TRUE.")
     message("Reusing S", s$id, " ", condition)
@@ -261,13 +274,15 @@ summarize_selection <- function(status) {
   }))
 }
 
-run_simulations <- function(n_sim = 1000L, scenario_ids = 1:10, alpha = 0.05,
-                            base_seed = 2026, output_dir = "simulation_results",
+run_simulations <- function(n_sim = 1000, scenario_ids = 1:11, alpha = 0.05,
+                            base_seed = 2026, output_dir = file.path("data", "simulation_results"),
                             run_null = TRUE, overwrite = FALSE) {
+  scenarios <- simulation_scenarios()
   stopifnot(length(n_sim) == 1, is.finite(n_sim), n_sim >= 1, n_sim == as.integer(n_sim),
             length(alpha) == 1, is.finite(alpha), alpha > 0, alpha < 1,
-            length(scenario_ids) > 0, all(scenario_ids %in% 1:10), !anyDuplicated(scenario_ids))
-  scenarios <- simulation_scenarios()[scenario_ids]
+            length(scenario_ids) > 0, all(scenario_ids %in% seq_along(scenarios)),
+            !anyDuplicated(scenario_ids))
+  scenarios <- scenarios[scenario_ids]
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   scenario_table <- do.call(rbind, lapply(scenarios, function(s) {
     cbind(data.frame(scenario = s$id, label = s$label, N = s$N,
@@ -275,8 +290,21 @@ run_simulations <- function(n_sim = 1000L, scenario_ids = 1:10, alpha = 0.05,
                      visit_jitter = s$jitter),
           as.data.frame(as.list(parameter_truth(s))))
   }))
+  stratified_rows <- which(vapply(scenarios, function(s) !is.null(s$Psi_treatment), logical(1)))
+  if (length(stratified_rows)) {
+    scenario_table$psi_11_reference <- scenario_table$psi_11_treatment <- NA_real_
+    scenario_table$sigma_sq_ep_reference <- scenario_table$sigma_sq_ep_treatment <- NA_real_
+    for (i in stratified_rows) {
+      s <- scenarios[[i]]
+      scenario_table$psi_11_reference[i] <- s$Psi[2, 2]
+      scenario_table$psi_11_treatment[i] <- s$Psi_treatment[2, 2]
+      scenario_table$sigma_sq_ep_reference[i] <- s$sigma_sq_ep
+      scenario_table$sigma_sq_ep_treatment[i] <- s$sigma_sq_ep_treatment
+    }
+  }
   results <- list()
   for (s in scenarios) {
+    # Scenarios 8 and 9 already have a null diffusion effect in their main condition.
     conditions <- c("main", if (run_null) "mean_null",
                     if (run_null && length(s$eta) == 2 && s$eta[2] != 0) "diffusion_null")
     for (condition in conditions) {
@@ -308,8 +336,6 @@ run_simulations <- function(n_sim = 1000L, scenario_ids = 1:10, alpha = 0.05,
   invisible(tables)
 }
 
-run_simulations(
-  n_sim = 1000, scenario_ids = 1:10, base_seed = 2026,
-  run_null = TRUE, output_dir = "simulation_results",
-  overwrite = TRUE
-)
+if (sys.nframe() == 0) {
+  run_simulations()
+}
