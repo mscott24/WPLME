@@ -36,5 +36,5 @@ summary(fit)
 | `functions/proact_data_creation.R` | Prepare the PRO-ACT data |
 | `functions/proact_analysis.R` | Analyze ALSFRS-R trajectories |
 | `functions/make_figures.R` | Generate simulation figures |
-| `functions/generate_example_data.R` | Generate synthetic data |
+| `functions/example_code.R` | Example code |
 
